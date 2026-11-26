@@ -168,7 +168,7 @@ h2{margin:0;font-size:17px;font-weight:700}
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <script>
 'use strict';
-const APP_VER=2;
+const APP_VER=3;
 const KEY='hms_v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -645,7 +645,7 @@ async function healCache(){/* aynı sitedeki başka bir uygulama önbelleği sil
 
 /* ---------- bulut: Firebase (e-posta + şifre, her hesap sadece kendi verisini görür) ---------- */
 const CL=(()=>{
-  const KEYF='AIzaSyA8zBwdxVoZwW4W3TWZ_YQooNuHpkSLPss',PROJ='ugluslar-9aebd',AK='hms_auth';
+  const KEYF='AIzaSyD_oPnRZZzmsYnxAwPL1lIwoeiLhCX4kCY',PROJ='hms-cuzdan',AK='hms_auth2';
   const DOC=uid=>`https://firestore.googleapis.com/v1/projects/${PROJ}/databases/(default)/documents/hms_users/${uid}?key=${KEYF}`;
   let A=null,busy=false,timer=0,status='',lastOk=0;
   try{A=JSON.parse(localStorage.getItem(AK)||'null');if(!A||!A.uid||!A.rt)A=null;}catch(e){A=null;}
