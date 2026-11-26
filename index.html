@@ -168,7 +168,7 @@ h2{margin:0;font-size:17px;font-weight:700}
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <script>
 'use strict';
-const APP_VER=1;
+const APP_VER=2;
 const KEY='hms_v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -234,7 +234,7 @@ let S;
 const num=v=>{v=Number(v);return Number.isFinite(v)&&v>0&&v<1e8?v:0;};
 const uid=()=>'h'+(Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-5)).replace(/[^a-z0-9]/g,'');
 const ID_RE=/^[a-z0-9]{1,20}$/i;
-function blank(){return{v:1,subs:[],set:{theme:'auto',usd:0,eur:0,sort:'amount'}};}
+function blank(){return{v:1,subs:[],set:{theme:'auto',usd:0,eur:0,sort:'amount'},setU:0,dels:{}};}
 function cleanSub(s){
   if(!s||typeof s!=='object')return null;
   const name=String(s.name??'').replace(/[\u0000-\u001f]/g,'').trim().slice(0,40),amount=num(s.amount);
@@ -245,10 +245,12 @@ function cleanSub(s){
     day:Math.min(31,Math.max(1,parseInt(s.day)||pd(s.next).getDate())),remind:[-1,0,1,3,7].includes(+s.remind)?+s.remind:1,
     cat:CATN[s.cat]?s.cat:'diger',note:String(s.note??'').replace(/[\u0000-\u001f]/g,'').slice(0,60),paused:!!s.paused,
     cancelAt:DRE.test(s.cancelAt)?s.cancelAt:'',usage,
-    hist:(Array.isArray(s.hist)?s.hist:[]).filter(h=>h&&DRE.test(h.d)&&num(h.a)).slice(-400).map(h=>({d:h.d,a:num(h.a),c:CUR[h.c]?h.c:'TRY'}))};
+    hist:(Array.isArray(s.hist)?s.hist:[]).filter(h=>h&&DRE.test(h.d)&&num(h.a)).slice(-400).map(h=>({d:h.d,a:num(h.a),c:CUR[h.c]?h.c:'TRY'})),u:tsv(s.u)};
 }
+const tsv=v=>{v=Number(v);return Number.isFinite(v)&&v>0&&v<4e12?Math.round(v):0;};
 function clean(o){
   const r=blank();if(!o||typeof o!=='object')return r;
+  r.setU=tsv(o.setU);if(o.dels&&typeof o.dels==='object')for(const k in o.dels)if(ID_RE.test(k)&&tsv(o.dels[k]))r.dels[k]=tsv(o.dels[k]);
   const st=o.set||{};
   r.set.theme=['auto','light','dark'].includes(st.theme)?st.theme:'auto';
   r.set.usd=num(st.usd);r.set.eur=num(st.eur);r.set.sort=st.sort==='date'?'date':'amount';
@@ -257,7 +259,16 @@ function clean(o){
   return r;
 }
 function load(){try{S=clean(JSON.parse(localStorage.getItem(KEY)||'null'));}catch(e){S=blank();}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast('Kaydedilemedi, depolama dolu olabilir');}mirror();}
+/* değişiklik damgası: hangi abonelik ne zaman değişti (iki telefon arasında birleştirmek için) */
+let SNAP=new Map(),SETSNAP='';
+const subKey=x=>{const{u,...r}=x;return JSON.stringify(r);};
+function snap(){SNAP=new Map(S.subs.map(x=>[x.id,subKey(x)]));SETSNAP=JSON.stringify(S.set);}
+function stamp(){const now=Date.now(),ids=new Set();
+  for(const x of S.subs){ids.add(x.id);if(SNAP.get(x.id)!==subKey(x))x.u=now;if(S.dels[x.id])delete S.dels[x.id];}
+  for(const id of SNAP.keys())if(!ids.has(id))S.dels[id]=now;
+  if(JSON.stringify(S.set)!==SETSNAP)S.setU=now;
+  const old=now-180*864e5;for(const k in S.dels)if(S.dels[k]<old)delete S.dels[k];snap();}
+function save(nostamp){if(!nostamp)stamp();try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast('Kaydedilemedi, depolama dolu olabilir');}mirror();if(!nostamp)CL.later();}
 const byId=id=>S.subs.find(s=>s.id===id);
 
 /* geçen ödemeleri geçmişe yaz, sonraki tarihi ilerlet */
@@ -403,7 +414,8 @@ function vSet(){
    ${notif==='default'?`<div class="fblk"><button class="btn lime full" data-act="notif">Bildirimlere izin ver</button></div>`:''}
    <div class="frow"><span>Arka planda hatırlatma</span><b id="bgState">kontrol ediliyor…</b></div>
    <div class="note">Uygulamayı açınca yaklaşan ödemeler hem ekranda hem bildirim olarak gösterilir. Uygulama kapalıyken hatırlatma sadece ana ekrana yüklenmiş Chrome'da (Android) çalışır ve telefon zamanını kendisi seçer, birkaç saat gecikebilir. ${notif==='denied'?'Bildirimler engellenmiş: tarayıcı ayarlarından bu site için izin vermelisin.':''}</div></div>`;
-  h+=`<h2>Yedek</h2><div class="fcard"><div class="fblk" style="display:grid;gap:8px"><button class="btn dark full" data-act="export">Yedeği dosya olarak indir</button>${navigator.canShare?`<button class="btn full" style="background:var(--chip)" data-act="share">Yedeği paylaş (Drive, WhatsApp…)</button>`:''}<button class="btn full" style="background:var(--chip)" data-act="import">Yedekten geri yükle</button></div><div class="note">Veriler sadece bu telefonda durur. Telefon değiştirirken ya da tarayıcı verisini silmeden önce yedek al.</div></div>`;
+  h+=CL.section();
+  h+=`<h2>Yedek</h2><div class="fcard"><div class="fblk" style="display:grid;gap:8px"><button class="btn dark full" data-act="export">Yedeği dosya olarak indir</button>${navigator.canShare?`<button class="btn full" style="background:var(--chip)" data-act="share">Yedeği paylaş (Drive, WhatsApp…)</button>`:''}<button class="btn full" style="background:var(--chip)" data-act="import">Yedekten geri yükle</button></div><div class="note">${CL.user()?'Veriler bulutta da duruyor. Yine de istersen dosya olarak yedek alabilirsin.':'Hesap açmadıysan veriler sadece bu telefonda durur. Telefon değiştirmeden ya da tarayıcı verisini silmeden önce yedek al.'}</div></div>`;
   h+=`<h2>Uygulama</h2><div class="fcard">${instEvt?`<div class="fblk"><button class="btn lime full" data-act="install">Ana ekrana yükle</button></div>`:''}<div class="frow"><span>Sürüm</span><b>${APP_VER}</b></div><div class="frow"><span>Abonelik sayısı</span><b>${S.subs.length}</b></div><div class="fblk"><button class="btn red full" data-act="wipe">Tüm verileri sil</button></div></div></div>`;
   setTimeout(bgState,0);
   return h;
@@ -560,11 +572,12 @@ document.addEventListener('click',async e=>{
   else if(act==='sort'){S.set.sort=b.dataset.v;save();render();}
   else if(act==='calprev'||act==='calnext'){const k=act==='calprev'?-1:1;const d2=new Date(calY,calM+k,1);calY=d2.getFullYear();calM=d2.getMonth();render();}
   else if(act==='notif'){try{const p=await Notification.requestPermission();if(p==='granted'){toast('Bildirimler açık');await regPeriodic();notifyCheck();}else toast('İzin verilmedi');}catch(err){toast('Bu tarayıcı bildirimi desteklemiyor');}render();}
+  else if(act&&act.startsWith('cl-'))CL.act(act);
   else if(act==='export')exportData(false);
   else if(act==='share')exportData(true);
   else if(act==='import')$('#importFile').click();
   else if(act==='install'){if(instEvt){instEvt.prompt();instEvt=null;render();}}
-  else if(act==='wipe'){if(await ask('Tüm veriler silinsin mi?','Bütün abonelikler ve geçmiş silinir. Önce yedek almanı öneririm. Bu geri alınamaz.','Hepsini sil',true)){S=blank();save();applyTheme();toast('Silindi');go('home');}}
+  else if(act==='wipe'){if(await ask('Tüm veriler silinsin mi?','Bütün abonelikler ve geçmiş silinir'+(CL.user()?', bulut hesabındakiler de':'')+'. Önce yedek almanı öneririm. Bu geri alınamaz.','Hepsini sil',true)){const d=S.dels;S.subs=[];S.dels=d;save();applyTheme();toast('Silindi');go('home');}}
 });
 document.addEventListener('change',e=>{
   const r=e.target.dataset&&e.target.dataset.rate;
@@ -629,8 +642,77 @@ async function healCache(){/* aynı sitedeki başka bir uygulama önbelleği sil
   try{if(!('caches' in window)||!navigator.onLine)return;const c=await caches.open(CACHE);if(!(await c.match('./index.html')))await c.addAll(FILES);}catch(e){}
 }
 
+
+/* ---------- bulut: Firebase (e-posta + şifre, her hesap sadece kendi verisini görür) ---------- */
+const CL=(()=>{
+  const KEYF='AIzaSyA8zBwdxVoZwW4W3TWZ_YQooNuHpkSLPss',PROJ='ugluslar-9aebd',AK='hms_auth';
+  const DOC=uid=>`https://firestore.googleapis.com/v1/projects/${PROJ}/databases/(default)/documents/hms_users/${uid}?key=${KEYF}`;
+  let A=null,busy=false,timer=0,status='',lastOk=0;
+  try{A=JSON.parse(localStorage.getItem(AK)||'null');if(!A||!A.uid||!A.rt)A=null;}catch(e){A=null;}
+  const keep=()=>{try{A?localStorage.setItem(AK,JSON.stringify(A)):localStorage.removeItem(AK);}catch(e){}};
+  const TR={EMAIL_EXISTS:'Bu e-postayla zaten hesap var. "Giriş yap"ı dene.',EMAIL_NOT_FOUND:'Bu e-postayla hesap yok. "Hesap oluştur"u dene.',
+    INVALID_PASSWORD:'Şifre yanlış.',INVALID_LOGIN_CREDENTIALS:'E-posta ya da şifre yanlış.',INVALID_EMAIL:'E-posta adresi geçersiz.',MISSING_PASSWORD:'Şifre yaz.',
+    WEAK_PASSWORD:'Şifre en az 6 karakter olmalı.',TOO_MANY_ATTEMPTS_TRY_LATER:'Çok fazla deneme yapıldı, biraz sonra tekrar dene.',USER_DISABLED:'Bu hesap kapatılmış.',
+    OPERATION_NOT_ALLOWED:'Firebase\'de e-posta/şifre girişi açık değil (Authentication › Sign-in method).',TOKEN_EXPIRED:'Oturum süresi doldu, tekrar giriş yap.',
+    USER_NOT_FOUND:'Hesap bulunamadı, tekrar giriş yap.',INVALID_REFRESH_TOKEN:'Oturum geçersiz, tekrar giriş yap.'};
+  function why(j,st){const m=(j&&j.error&&(j.error.message||j.error.status))||'';
+    for(const k in TR)if(m.startsWith(k))return TR[k];
+    if(/API_KEY|blocked|referer|referrer/i.test(m)||st===403&&/are blocked/i.test(m))return'API anahtarı bu isteğe izin vermiyor (Google Cloud › API anahtarı kısıtlamaları).';
+    if(/PERMISSION_DENIED|insufficient permissions/i.test(m))return'Firestore kuralları izin vermiyor. Kuralları yayınladın mı?';
+    return m?('Hata: '+m):'Bağlantı hatası';}
+  async function call(url,body,form){const r=await fetch(url,{method:'POST',headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?body:JSON.stringify(body)});
+    let j=null;try{j=await r.json();}catch(e){}if(!r.ok)throw new Error(why(j,r.status));return j;}
+  async function token(){if(!A)throw new Error('Giriş yapılmamış');if(A.it&&A.exp>Date.now()+60e3)return A.it;
+    let j;try{j=await call('https://securetoken.googleapis.com/v1/token?key='+KEYF,'grant_type=refresh_token&refresh_token='+encodeURIComponent(A.rt),true);}
+    catch(e){if(/Oturum|Hesap bulunamadı|kapatılmış/.test(e.message)){A=null;keep();render();}throw e;}
+    A.it=j.id_token;A.rt=j.refresh_token||A.rt;A.exp=Date.now()+(+j.expires_in||3600)*1000;keep();return A.it;}
+  async function auth(kind,email,pass){const j=await call(`https://identitytoolkit.googleapis.com/v1/accounts:${kind}?key=${KEYF}`,{email,password:pass,returnSecureToken:true});
+    A={uid:j.localId,email:j.email||email,rt:j.refreshToken,it:j.idToken,exp:Date.now()+(+j.expiresIn||3600)*1000};keep();}
+  function merge(L,R){const out=blank(),ids=[...new Set([...L.subs.map(x=>x.id),...R.subs.map(x=>x.id)])],dels={...L.dels};
+    for(const k in R.dels)dels[k]=Math.max(dels[k]||0,R.dels[k]);
+    for(const id of ids){const a=L.subs.find(x=>x.id===id),b=R.subs.find(x=>x.id===id),p=!a?b:!b?a:(b.u||0)>(a.u||0)?b:a;if(dels[id]&&dels[id]>=(p.u||0))continue;out.subs.push(p);}
+    out.dels=dels;const rs=(R.setU||0)>(L.setU||0);out.set={...(rs?R.set:L.set)};out.setU=Math.max(L.setU||0,R.setU||0);return out;}
+  async function sync(manual){if(!A||busy)return;if(!navigator.onLine){status='İnternet yok, bağlanınca eşitlenecek';paint();return;}
+    busy=true;status='Eşitleniyor…';paint();
+    try{const tk=await token(),H={Authorization:'Bearer '+tk};
+      const r=await fetch(DOC(A.uid),{headers:H});let R=null;
+      if(r.ok){const j=await r.json();try{R=clean(JSON.parse(j.fields&&j.fields.data&&j.fields.data.stringValue||'null'));}catch(e){R=null;}}
+      else if(r.status!==404){let j=null;try{j=await r.json();}catch(e){}throw new Error(why(j,r.status));}
+      if(R){const before=JSON.stringify(S);S=merge(S,R);roll();snap();save(true);if(JSON.stringify(S)!==before){applyTheme();render();const top=stack[stack.length-1];top&&top.refresh&&top.refresh();}}
+      const body={fields:{data:{stringValue:JSON.stringify(S)},updatedAt:{integerValue:String(Date.now())},email:{stringValue:A.email||''}}};
+      const w=await fetch(DOC(A.uid),{method:'PATCH',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      if(!w.ok){let j=null;try{j=await w.json();}catch(e){}throw new Error(why(j,w.status));}
+      lastOk=Date.now();status='Eşitlendi · '+new Date(lastOk).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});if(manual)toast('Bulutla eşitlendi');}
+    catch(e){status=e.message||'Bağlantı hatası';if(manual)toast(status);}
+    finally{busy=false;paint();}}
+  function paint(){const el=document.getElementById('clState');if(el)el.textContent=status||'—';}
+  function later(){if(!A)return;clearTimeout(timer);timer=setTimeout(()=>sync(false),1500);}
+  function section(){
+    if(!A)return`<h2>Hesap ve bulut</h2><div class="fcard">
+      <label class="frow"><span>E-posta</span><input id="auEmail" type="email" autocomplete="username" inputmode="email" placeholder="ornek@mail.com" aria-label="E-posta"></label>
+      <label class="frow"><span>Şifre</span><input id="auPass" type="password" autocomplete="current-password" placeholder="en az 6 karakter" aria-label="Şifre"></label>
+      <div class="fblk" style="display:grid;gap:8px"><button class="btn dark full" data-act="cl-in">Giriş yap</button><button class="btn full" style="background:var(--chip)" data-act="cl-up">Hesap oluştur</button>
+      <button class="btn full" style="background:transparent;height:40px;font-size:14px" data-act="cl-reset">Şifremi unuttum</button></div>
+      <div class="note">Hesap açarsan aboneliklerin buluta (Firebase) kaydedilir. Başka telefonda aynı hesapla girince hepsi gelir, iki telefondaki değişiklikler birleşir. Verilerini sadece bu hesap görebilir.</div></div>`;
+    return`<h2>Hesap ve bulut</h2><div class="fcard"><div class="frow"><span>Hesap</span><b class="ell" style="max-width:60%">${esc(A.email)}</b></div>
+      <div class="frow"><span>Durum</span><b id="clState" class="ell" style="max-width:60%;text-align:right">${esc(status||'—')}</b></div>
+      <div class="fblk" style="display:grid;gap:8px"><button class="btn dark full" data-act="cl-sync">Şimdi eşitle</button><button class="btn full" style="background:var(--chip)" data-act="cl-out">Çıkış yap</button></div>
+      <div class="note">Her değişiklik birkaç saniye içinde buluta kaydedilir. İnternet yokken telefonda kalır, bağlanınca eşitlenir.</div></div>`;}
+  async function act(a){
+    if(a==='cl-in'||a==='cl-up'){const em=($('#auEmail').value||'').trim(),pw=$('#auPass').value||'';
+      if(!/^\S+@\S+\.\S+$/.test(em)){toast('E-posta adresini yaz');return;}if(pw.length<6){toast('Şifre en az 6 karakter olmalı');return;}
+      try{await auth(a==='cl-up'?'signUp':'signInWithPassword',em,pw);toast(a==='cl-up'?'Hesap oluşturuldu':'Giriş yapıldı');render();await sync(false);render();}catch(e){toast(e.message);}}
+    else if(a==='cl-reset'){const em=($('#auEmail').value||'').trim();if(!/^\S+@\S+\.\S+$/.test(em)){toast('Önce e-posta adresini yaz');return;}
+      try{await call('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key='+KEYF,{requestType:'PASSWORD_RESET',email:em});toast('Şifre sıfırlama e-postası gönderildi');}catch(e){toast(e.message);}}
+    else if(a==='cl-sync')sync(true);
+    else if(a==='cl-out'){if(await ask('Çıkış yapılsın mı?','Veriler bu telefonda kalır, sadece bulutla eşitleme durur.','Çıkış yap')){A=null;keep();status='';render();toast('Çıkış yapıldı');}}}
+  function boot(){if(!A)return;setTimeout(()=>sync(false),900);addEventListener('online',()=>sync(false));
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastOk>20e3)sync(false);});}
+  return{section,act,later,boot,sync,user:()=>A&&A.email,_merge:merge};
+})();
+
 /* ---------- başlat ---------- */
-load();roll();applyTheme();render();mirror();
+load();snap();roll();applyTheme();render();mirror();CL.boot();
 history.replaceState({ov:0},'');
 if('serviceWorker' in navigator&&location.protocol!=='file:'){
   navigator.serviceWorker.register('sw.js').then(()=>{regPeriodic();healCache();}).catch(()=>{});
