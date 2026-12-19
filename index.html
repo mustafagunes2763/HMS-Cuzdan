@@ -196,7 +196,7 @@ h2{margin:0;font-size:17px;font-weight:700}
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <script>
 'use strict';
-const APP_VER=5;
+const APP_VER=6;
 const KEY='hms_v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -341,9 +341,9 @@ const initial=n=>(n.trim()[0]||'?').toLocaleUpperCase('tr-TR');
 const tile=s=>`<div class="tile k${CATI[s.cat]}" aria-hidden="true">${esc(initial(s.name))}</div>`;
 
 /* ---------- paylaşım hesapları ---------- */
-function fixShareFrom(){try{if(localStorage.getItem('hms_fix5'))return;let ch=false;
-  for(const s of S.subs)if(s.share&&s.share.from>=s.next&&!Object.keys(s.share.dues).length){s.share.from=ds(shift(pd(s.next),s.cycle,s.day,-1));ch=true;}
-  localStorage.setItem('hms_fix5','1');if(ch)save();}catch(e){}}
+function fixShareFrom(){try{if(localStorage.getItem('hms_fix6'))return;let ch=false;
+  for(const s of S.subs)if(s.share&&s.share.from>=s.next&&!Object.values(s.share.dues).some(m=>Object.values(m).some(v=>v>0))){s.share.from=ds(shift(pd(s.next),s.cycle,s.day,-1));ch=true;}
+  localStorage.setItem('hms_fix6','1');if(ch)save();}catch(e){}}
 const r2=x=>Math.round(x*100)/100;
 const per=id=>S.ppl.find(p=>p.id===id);
 const pname=id=>(per(id)||{name:'?'}).name;
