@@ -1,4 +1,4 @@
-// HMS Cüzdan service worker — bu dosyanın değişmesi gerekmiyor, güncellemeler index.html ile gelir.
+// HMS Cüzdan service worker — güncellemeler çoğunlukla index.html ile gelir.
 const C = 'hms-cuzdan', FONTS = 'hms-fonts';
 const F = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
@@ -59,6 +59,12 @@ async function remind() {
       nt[s.id] = key; ch = true;
       await self.registration.showNotification('HMS Cüzdan', { body: msg, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'hms-' + s.id });
     }
+  }
+  /* nakit: akşam 21:00'den sonra o gün harcama yazılmadıysa sor */
+  const c = d.cash;
+  if (c && c.rem && c.n > 0 && t.getHours() >= 21 && c.last !== key && nt.cash !== key) {
+    nt.cash = key; ch = true;
+    await self.registration.showNotification('HMS Cüzdan · nakit', { body: `Bugün nakit harcadın mı? Cüzdanında ${money(c.bal || 0, 'TRY')} görünüyor, yazmadığın bir şey varsa ekle.`, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'hms-cash' });
   }
   if (ch) await kv('notified', nt);
 }
